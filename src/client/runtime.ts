@@ -32,6 +32,10 @@ export function useEffect(effect: React.EffectCallback, deps?: React.DependencyL
   useReact().useEffect(effect, deps)
 }
 
+export function useLayoutEffect(effect: React.EffectCallback, deps?: React.DependencyList): void {
+  useReact().useLayoutEffect(effect, deps)
+}
+
 export function useMemo<T>(factory: () => T, deps: React.DependencyList): T {
   return useReact().useMemo(factory, deps)
 }

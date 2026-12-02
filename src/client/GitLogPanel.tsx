@@ -78,7 +78,7 @@ function writeVersionCache(version: VersionPayload): void {
 
 export interface GitLogPanelProps {
   t: Translate
-  /** Narrow right-sidebar column: the commit page starts without the refs tree. */
+  /** Narrow right-sidebar tab: the body stacks and the commit page starts without the refs tree. */
   compact?: boolean
   /** Session whose working directory the panel should open on (right sidebar). */
   sessionId?: string
@@ -234,8 +234,9 @@ export function GitLogPanel({ t, compact = false, sessionId }: GitLogPanelProps)
     return () => query.removeEventListener('change', update)
   }, [])
 
-  // The right panel's commit page starts without the refs tree: the lists and
-  // the diff need the height. The header toggle still brings it back.
+  // A narrow right panel's commit page starts without the refs tree: the lists
+  // and the diff need the height. The header toggle still brings it back, and a
+  // wide right panel keeps the standalone default.
   const treeDefault = viewMode !== 'pulls' && !(compact && viewMode === 'workspace')
   // Each page owns its own show/hide choice; the pull request page never shows
   // the tree at all.

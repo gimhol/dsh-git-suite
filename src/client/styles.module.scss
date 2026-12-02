@@ -798,6 +798,85 @@ $brand          : var(--dsw-alias-brand-primary);
     line-height  : 1.5;
   }
 
+  &-merge-into {
+    display    : flex;
+    align-items: baseline;
+    gap        : 5px;
+    min-width  : 0;
+    margin     : 0;
+    color      : $label-secondary;
+    font-size  : $font-tiny;
+    line-height: 1.4;
+
+    code {
+      min-width    : 0;
+      overflow     : hidden;
+      color        : $label-primary;
+      font-family  : var(--gitlog-mono);
+      font-size    : $font-tiny;
+      text-overflow: ellipsis;
+      white-space  : nowrap;
+    }
+  }
+
+  &-merge-message {
+    display       : flex;
+    flex-direction: column;
+    gap           : 5px;
+    min-width     : 0;
+  }
+
+  &-merge-options {
+    display    : flex;
+    flex-wrap  : wrap;
+    align-items: center;
+    gap        : 2px 16px;
+
+    .dsh-gitlog-check {
+      height   : auto;
+      font-size: $font-meta;
+
+      input {
+        margin: 0;
+      }
+    }
+  }
+
+  &-merge-hint {
+    margin     : 0;
+    color      : $label-secondary;
+    font-size  : $font-tiny;
+    line-height: 1.5;
+  }
+
+  // One flag column keeps `--no-ff`, `--ff-only`, and friends on the same
+  // right edge instead of ending wherever the translated label happens to.
+  &-merge-modes {
+    gap: 2px;
+
+    legend {
+      // The browser legend inset would push its text off the radio column.
+      padding: 0;
+    }
+
+    .dsh-gitlog-merge-mode {
+      display              : grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items          : center;
+      gap                  : 8px;
+      min-height           : 24px;
+
+      span {
+        min-width: 0;
+      }
+
+      code {
+        justify-self: end;
+        white-space : nowrap;
+      }
+    }
+  }
+
   // Paths listed in the bulk untracked-file delete confirmation.
   // Settings gear with an update badge: the wrapper anchors the dot.
   &-settings-icon {
@@ -3680,7 +3759,10 @@ $brand          : var(--dsw-alias-brand-primary);
   }
 }
 
-// Right-sidebar tab: a narrow column shared with the guide and the other tools.
+// Right-sidebar tab: the same panel in a column shared with the guide and the
+// other tools. A docked column is narrow and keeps the single-column body; once
+// the tab is dragged wide (or shown fullscreen) it uses the standalone layout,
+// so the commit page gets its refs tree and side-by-side lists/diff back.
 .dsh-gitlog-sidebar {
   display       : flex;
   flex-direction: column;
@@ -3691,51 +3773,55 @@ $brand          : var(--dsw-alias-brand-primary);
     flex      : 1 1 auto;
     height    : auto;
     min-height: 0;
-    padding   : 15px 15px 0;
-    gap       : var(--gitlog-gap, 5px);
   }
 
-  .dsh-gitlog-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows   : minmax(0, 1fr);
-    margin-bottom        : 12px;
-  }
+  // The class follows the measured tab width; see SidebarPanel.tsx. The same
+  // single-column body as the stylesheet's <=900px viewport layout.
+  &.is-narrow {
+    >.dsh-gitlog {
+      padding: 15px 15px 0;
+      gap    : var(--gitlog-gap, 5px);
+    }
 
-  .dsh-gitlog-body.has-tree {
-    grid-template-rows: var(--gitlog-tree-h, 220px) 6px minmax(0, 1fr);
-  }
+    .dsh-gitlog-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows   : minmax(0, 1fr);
+      margin-bottom        : 12px;
+    }
 
-  // Commit rows and columns use the same component and container-width rules
-  // as the full page; do not hide columns only because this is the sidebar.
+    .dsh-gitlog-body.has-tree {
+      grid-template-rows: var(--gitlog-tree-h, 220px) 6px minmax(0, 1fr);
+    }
 
-  .dsh-gitlog-field.project,
-  .dsh-gitlog-field.branch {
-    flex: 1 1 140px;
-  }
+    .dsh-gitlog-field.project,
+    .dsh-gitlog-field.branch {
+      flex: 1 1 140px;
+    }
 
-  .dsh-gitlog-field.grow {
-    // Share the row with the project field when the sidebar is wide enough.
-    flex: 1 1 160px;
-  }
+    .dsh-gitlog-field.grow {
+      // Share the row with the project field when the sidebar is wide enough.
+      flex: 1 1 160px;
+    }
 
-  .dsh-gitlog-workspace {
-    overflow: auto;
-  }
+    .dsh-gitlog-workspace {
+      overflow: auto;
+    }
 
-  .dsh-gitlog-workspace-body {
-    grid-template-columns: minmax(0, 1fr);
-    // files, files splitter, diff, form splitter, form
-    grid-template-rows   : auto auto minmax(0, 1fr) auto auto;
-  }
+    .dsh-gitlog-workspace-body {
+      grid-template-columns: minmax(0, 1fr);
+      // files, files splitter, diff, form splitter, form
+      grid-template-rows   : auto auto minmax(0, 1fr) auto auto;
+    }
 
-  .dsh-gitlog-workspace-files {
-    border-right : 0;
-    // The splitter below the files draws the line.
-    border-bottom: 0;
-  }
+    .dsh-gitlog-workspace-files {
+      border-right : 0;
+      // The splitter below the files draws the line.
+      border-bottom: 0;
+    }
 
-  .dsh-gitlog-workspace-section {
-    min-height: 140px;
+    .dsh-gitlog-workspace-section {
+      min-height: 140px;
+    }
   }
 }
 

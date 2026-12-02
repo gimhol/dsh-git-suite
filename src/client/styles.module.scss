@@ -3775,8 +3775,9 @@ $brand          : var(--dsw-alias-brand-primary);
     min-height: 0;
   }
 
-  // The class follows the measured tab width; see SidebarPanel.tsx. The same
-  // single-column body as the stylesheet's <=900px viewport layout.
+  // The class follows the measured tab width; see SidebarPanel.tsx. These are
+  // the sidebar's own narrow values: close to the viewport's <=900px layout, but
+  // they keep the tab's smaller padding, tighter gap, and section height.
   &.is-narrow {
     >.dsh-gitlog {
       padding: 15px 15px 0;

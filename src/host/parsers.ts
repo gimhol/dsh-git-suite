@@ -96,6 +96,18 @@ export interface ParsedWorkspaceStatus {
   entries: WorkspaceStatusEntry[]
 }
 
+/**
+ * Reassemble the path that ends a porcelain v2 record.
+ *
+ * The path is the only field that may contain spaces, so it must start after
+ * the fixed fields and take everything that follows: splitting with a limit
+ * would silently drop the part after the first space in a name like
+ * `my file.txt`.
+ */
+function statusPath(fields: readonly string[], from: number): string {
+  return fields.slice(from).join(' ')
+}
+
 /** Parse `git status --porcelain=v2 -z --branch` into branch info and changed paths. */
 export function parseWorkspaceStatus(output: string): ParsedWorkspaceStatus {
   let branch = ''
@@ -122,22 +134,22 @@ export function parseWorkspaceStatus(output: string): ParsedWorkspaceStatus {
       continue
     }
     if (token.startsWith('1 ')) {
-      const parts = token.split(' ', 9)
-      const path = parts[8] ?? ''
+      const parts = token.split(' ')
+      const path = statusPath(parts, 8)
       if (path === '') continue
       const xy = parts[1] ?? '..'
       entries.push({ path, origPath: null, index: xy[0] ?? '.', worktree: xy[1] ?? '.', untracked: false, unmerged: false })
     } else if (token.startsWith('2 ')) {
-      const parts = token.split(' ', 10)
-      const path = parts[9] ?? ''
+      const parts = token.split(' ')
+      const path = statusPath(parts, 9)
       const origPath = tokens[index + 1] ?? null
       index += 1
       if (path === '') continue
       const xy = parts[1] ?? '..'
       entries.push({ path, origPath, index: xy[0] ?? '.', worktree: xy[1] ?? '.', untracked: false, unmerged: false })
     } else if (token.startsWith('u ')) {
-      const parts = token.split(' ', 11)
-      const path = parts[10] ?? ''
+      const parts = token.split(' ')
+      const path = statusPath(parts, 10)
       if (path === '') continue
       const xy = parts[1] ?? 'UU'
       entries.push({ path, origPath: null, index: xy[0] ?? 'U', worktree: xy[1] ?? 'U', untracked: false, unmerged: true })

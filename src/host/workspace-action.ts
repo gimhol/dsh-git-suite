@@ -8,6 +8,7 @@ import { gitFailure, runGit } from './git.js'
 import { admitHeaders, failure, json } from './http.js'
 import { lfsChangeInSection } from './lfs.js'
 import { buildLinePatch, selectHunks } from './patch.js'
+import { unifiedOption } from './diff-options.js'
 import { resolveRepository } from './repository.js'
 import type { RouteContext, WorkspaceCommit } from './types.js'
 
@@ -22,6 +23,8 @@ interface ActionBody {
   mode?: unknown
   hunks?: unknown
   lines?: unknown
+  /** `full` when the client is showing a whole-file diff: the rebuilt patch must use the same context. */
+  context?: unknown
 }
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -142,6 +145,8 @@ export function createWorkspaceActionHandler(context: RouteContext): (req: Incom
       const body = await readJson(req)
       const action = typeof body.action === 'string' ? body.action : ''
       const rawPath = typeof body.path === 'string' ? body.path : ''
+      /** The patch was rendered with the whole file as context, so rebuild it the same way. */
+      const full = body.context === 'full'
       const repo = await resolveRepository(context, rawPath, controller.signal)
 
       if (action === 'stage' || action === 'unstage') {
@@ -174,7 +179,7 @@ export function createWorkspaceActionHandler(context: RouteContext): (req: Incom
         const reverse = action === 'unstage-lines'
         let diff = ''
         try {
-          diff = await runGit(repo.root, ['diff', ...(reverse ? ['--cached'] : []), '--', rel], controller.signal)
+          diff = await runGit(repo.root, ['diff', ...(reverse ? ['--cached'] : []), unifiedOption(full), '--', rel], controller.signal)
         } catch (error) {
           throw gitFailure(error)
         }
@@ -221,7 +226,7 @@ export function createWorkspaceActionHandler(context: RouteContext): (req: Incom
         try {
           diff = await runGit(
             repo.root,
-            ['diff', ...(reverse ? ['--cached'] : []), '--', rel],
+            ['diff', ...(reverse ? ['--cached'] : []), unifiedOption(full), '--', rel],
             controller.signal,
           )
         } catch (error) {

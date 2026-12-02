@@ -1,14 +1,17 @@
 import type * as React from 'react'
 import { h, useEffect, useMemo, useRef, useState } from '../runtime.js'
-import { requestCommitMedia, type ApiError } from '../lib/api.js'
+import { requestCommitMedia, requestFileCommitDiff, type ApiError } from '../lib/api.js'
 import { formatDateTime } from '../lib/format.js'
 import { splitPatch } from '../lib/patch.js'
 import type { CommitDetail, DetailStatus, Translate, WorkspaceDiffMedia } from '../types.js'
 import { useDiffMode } from '../lib/use-diff-mode.js'
+import { useFullFileDiff } from '../lib/use-full-file-diff.js'
 import { useSplitSize } from '../lib/use-split-size.js'
 import { tooltipProps } from './Tooltip.js'
 import { Refs } from './Refs.js'
 import { DiffView } from './DiffView.js'
+import { DiffWrapToggle } from './DiffWrapToggle.js'
+import { FullFileDiffToggle } from './FullFileDiffToggle.js'
 import { MediaDiff } from './MediaDiff.js'
 import { FileHistoryDialog } from './FileHistoryDialog.js'
 import { mediaKindOf } from '../lib/media.js'
@@ -19,18 +22,44 @@ import { DiffDialog } from './DiffDialog.js'
 import { Splitter } from './Splitter.js'
 import { cls } from '../styles.js'
 
+/** Resolve one `---`/`+++` value to a repository path (`/dev/null` has none). */
+function diffPath(value: string, prefix: 'a/' | 'b/'): string {
+  let path = value
+  if (path === '/dev/null') return ''
+  if (path.startsWith(prefix)) path = path.slice(prefix.length)
+  if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1)
+  return path
+}
+
 /** Path from a patch section's `+++ b/…` line, which also resolves renames. */
 function mediaPathOf(section: string | undefined, fallback: string): string {
   if (section === undefined) return fallback
   for (const line of section.split('\n')) {
+    if (line.startsWith('@@')) break
     if (!line.startsWith('+++ ')) continue
-    let value = line.slice(4)
-    if (value === '/dev/null') return ''
-    if (value.startsWith('b/')) value = value.slice(2)
-    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1)
-    return value
+    if (line.slice(4) === '/dev/null') return ''
+    return diffPath(line.slice(4), 'b/')
   }
   return fallback
+}
+
+/**
+ * Both names of the file a section changes: `file` is the path after the
+ * commit, `oldFile` the path before it for a rename (both are needed for Git to
+ * keep the rename when the whole file is requested).
+ */
+function sectionPaths(section: string | undefined): { file: string; oldFile: string } {
+  let file = ''
+  let oldFile = ''
+  if (section !== undefined) {
+    for (const line of section.split('\n')) {
+      // Only the header carries paths; hunk content can look like one.
+      if (line.startsWith('@@')) break
+      if (line.startsWith('--- ')) oldFile = diffPath(line.slice(4), 'a/')
+      else if (line.startsWith('+++ ')) file = diffPath(line.slice(4), 'b/')
+    }
+  }
+  return { file: file === '' ? oldFile : file, oldFile }
 }
 
 export interface DetailPaneProps {
@@ -131,6 +160,40 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
     return () => document.removeEventListener('mousedown', onPress)
   }, [fileMenu])
 
+  // The first changed file is selected for every commit. Storing the hash with
+  // the choice makes a new commit fall back to the first file without an effect.
+  const selectedFile = detail === null ? 0 : (fileChoice.hash === detail.hash ? fileChoice.index : 0)
+  const activeFile = detail === null ? undefined : detail.files[selectedFile]
+  const activeSection = sections[selectedFile]
+  /** Set when the selected file is stored in Git LFS: the patch is only its pointer. */
+  const activeLfs = activeFile?.lfs
+  const activePaths = sectionPaths(activeSection)
+  /** Whole-file version of this file's patch; only plain text files offer it. */
+  const full = useFullFileDiff(
+    activeSection ?? null,
+    detail === null
+      || repoRoot === ''
+      || activeSection === undefined
+      || activePaths.file === ''
+      || activeFile?.binary === true
+      || activeLfs !== undefined
+      ? null
+      : async signal => {
+          const payload = await requestFileCommitDiff({
+            path: repoRoot,
+            hash: detail.hash,
+            file: activePaths.file,
+            ...(activePaths.oldFile === '' || activePaths.oldFile === activePaths.file
+              ? {}
+              : { oldFile: activePaths.oldFile }),
+            context: 'full',
+          }, signal)
+          return { patch: payload.patch, truncated: payload.truncated }
+        },
+  )
+  /** Patch currently rendered: the whole file once it has loaded, else the hunks. */
+  const shownPatch = full.active && full.patch !== null ? full.patch : activeSection ?? ''
+
   if (status === 'idle') {
     return (
       <div className={cls('dsh-gitlog-state')}>
@@ -155,14 +218,6 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
       </div>
     )
   }
-
-  // The first changed file is selected for every commit. Storing the hash with
-  // the choice makes a new commit fall back to the first file without an effect.
-  const selectedFile = fileChoice.hash === detail.hash ? fileChoice.index : 0
-  const activeFile = detail.files[selectedFile]
-  const activeSection = sections[selectedFile]
-  /** Set when the selected file is stored in Git LFS: the patch is only its pointer. */
-  const activeLfs = activeFile?.lfs
 
   const innerStyle: React.CSSProperties = {
     gridTemplateColumns: `${info.size * 100}% 6px minmax(0, 1fr)`,
@@ -253,6 +308,9 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
             ? <code className={cls('dsh-gitlog-patch-file')} {...tooltipProps(activeFile.path)}>{activeFile.path}</code>
             : null}
           <span className={cls('dsh-gitlog-diff-actions')}>
+            {activeSection === undefined || activeLfs !== undefined || media !== null || activeFile?.binary === true
+              ? null
+              : <FullFileDiffToggle full={full} t={t} />}
             {activeSection === undefined || activeLfs !== undefined || media !== null
               ? null
               : (
@@ -266,6 +324,9 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
                     <ExpandIcon />
                   </button>
                 )}
+            {activeSection === undefined || activeLfs !== undefined || media !== null
+              ? null
+              : <DiffWrapToggle wrap={diffMode.wrap} onToggle={diffMode.toggleWrap} t={t} />}
             <button
               type="button"
               className={cls('dsh-gitlog-diff-mode')}
@@ -277,6 +338,9 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
             </button>
           </span>
         </div>
+        {full.active && full.error !== null
+          ? <p className={cls('dsh-gitlog-note')} role="alert">{full.error}</p>
+          : null}
         {detail.files.length === 0
           ? <p className={cls('dsh-gitlog-note')}>{t('noPatch')}</p>
           : media !== null
@@ -287,26 +351,34 @@ export function DetailPane({ detail, status, error, t, repoRoot, refTooltipOf }:
               ? (
                   <DiffView
                     key={`${detail.hash}:${selectedFile}`}
-                    patch={activeSection}
+                    patch={shownPatch}
                     t={t}
                     path={detail.files[selectedFile]?.path}
                     empty={t('fileNoPatch')}
                     mode={diffMode.mode}
+                    wrap={diffMode.wrap}
                   />
                 )
               : <p className={cls('dsh-gitlog-note')}>{detail.patchTruncated ? t('patchTruncated') : t('fileNoPatch')}</p>}
-        {detail.patchTruncated && activeSection !== undefined
-          ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p>
-          : null}
+        {full.active && full.patch !== null
+          ? full.truncated
+            ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p>
+            : null
+          : detail.patchTruncated && activeSection !== undefined
+            ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p>
+            : null}
       </div>
       {diffDialogOpen && activeSection !== undefined && activeLfs === undefined && media === null
         ? (
             <DiffDialog
               path={detail.files[selectedFile]?.path ?? ''}
-              patch={activeSection}
+              patch={shownPatch}
               t={t}
               mode={diffMode.mode}
+              full={full}
+              wrap={diffMode.wrap}
               onToggleMode={diffMode.toggle}
+              onToggleWrap={diffMode.toggleWrap}
               onClose={() => setDiffDialogOpen(false)}
             />
           )

@@ -1961,26 +1961,35 @@ $brand          : var(--dsw-alias-brand-primary);
     }
   }
 
-  // Side-by-side mode: two equal columns, wrapped so each half stays readable.
-  &-diff-split-row {
+  // Side by side: one grid for the whole diff, so both columns share the width
+  // of their widest line across every row. With wrapping off the grid grows
+  // past the scrollport and the diff scrolls sideways.
+  &-diff.is-split {
     display              : grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1fr);
+    align-content        : start;
+  }
+
+  // The row element only groups two cells for selection and hit-testing; the
+  // cells themselves are items of the diff grid.
+  &-diff-split-row {
+    display: contents;
   }
 
   &-diff-cell {
-    display      : flex;
-    min-width    : 0;
-    border-right : 1px solid $border-l1;
-    white-space  : pre-wrap;
-    overflow-wrap: anywhere;
+    display     : flex;
+    min-width   : 0;
+    border-right: 1px solid $border-l1;
+    // Long lines stay on one line; the diff scrolls sideways instead.
+    white-space : pre;
 
     &:last-child {
       border-right: 0;
     }
 
     .dsh-gitlog-diff-num {
-      width     : 40px;
-      flex      : 0 0 40px;
+      width     : calc(var(--gitlog-diff-num-digits, 3) * 1ch + 24px);
+      flex      : 0 0 calc(var(--gitlog-diff-num-digits, 3) * 1ch + 24px);
       // Same inset divider as the unified gutter, between number and code.
       box-shadow: inset -1px 0 0 $border-l1;
     }
@@ -2002,9 +2011,34 @@ $brand          : var(--dsw-alias-brand-primary);
     }
   }
 
-  // Split mode headers (file/hunk) keep the code flush with the first gutter.
+  // Split mode headers (file/hunk) span both columns; their text stays flush
+  // with the first gutter.
   &-diff.is-split>&-diff-line {
+    grid-column : 1 / -1;
     padding-left: 10px;
+  }
+
+  // Auto-wrap: unified rows break at the viewport edge, and split halves share
+  // the viewport equally instead of growing to their widest line.
+  &-diff.is-wrap:not(.is-split)>&-diff-line {
+    width      : 100%;
+    min-width  : 0;
+    white-space: pre-wrap;
+  }
+
+  &-diff.is-wrap:not(.is-split) .dsh-gitlog-diff-code {
+    flex         : 1 1 auto;
+    min-width    : 0;
+    overflow-wrap: anywhere;
+  }
+
+  &-diff.is-wrap.is-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  &-diff.is-wrap .dsh-gitlog-diff-cell {
+    white-space  : pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   // Icon-only toggle between the unified and side-by-side diff layouts.
@@ -2057,6 +2091,17 @@ $brand          : var(--dsw-alias-brand-primary);
       background  : $bg-layer-2;
       color       : $label-primary;
     }
+
+    &.is-active {
+      border-color: $border-l2;
+      background  : color-mix(in srgb, $brand 16%, transparent);
+      color       : $label-primary;
+    }
+
+    &:disabled {
+      cursor : progress;
+      opacity: .75;
+    }
   }
 
   // The two numbers form one sticky, draggable gutter.
@@ -2084,10 +2129,13 @@ $brand          : var(--dsw-alias-brand-primary);
 
   &-diff-num {
     flex                : 0 0 auto;
-    width               : 46px;
+    // Sized from the widest line number in the patch (DiffView sets the digit
+    // count), so a 4- or 5-digit number never wraps or spills into the code.
+    width               : calc(var(--gitlog-diff-num-digits, 3) * 1ch + 24px);
     padding             : 0 10px;
     color               : $label-secondary;
     text-align          : right;
+    white-space         : nowrap;
     font-variant-numeric: tabular-nums;
   }
 
@@ -2198,7 +2246,11 @@ $brand          : var(--dsw-alias-brand-primary);
   &-diff-more {
     position     : sticky;
     bottom       : 0;
+    // Keep the button in view when a long line has scrolled the diff sideways.
+    left         : 8px;
     flex         : 0 0 auto;
+    grid-column  : 1 / -1;
+    justify-self : start;
     margin       : 8px;
     padding      : 5px 10px;
     border       : 1px solid $border-l2;
@@ -2555,22 +2607,87 @@ $brand          : var(--dsw-alias-brand-primary);
     width: min(1320px, 97vw);
   }
 
-  // Corner grip rendered only for dialogs that opt into resizing.
+  // Grips rendered only for dialogs that opt into resizing. Every edge and
+  // corner is a hit band over the frame's border; only the bottom-right one
+  // keeps the visible mark, so the frame still advertises that it resizes.
   &-dialog-resize {
-    position                  : absolute;
-    right                     : 3px;
-    bottom                    : 3px;
-    width                     : 16px;
-    height                    : 16px;
-    border-right              : 2px solid $border-l2;
-    border-bottom             : 2px solid $border-l2;
-    border-bottom-right-radius: 8px;
-    cursor                    : nwse-resize;
-    opacity                   : .55;
-    touch-action              : none;
+    // Above the sticky header, which the top band overlaps.
+    position    : absolute;
+    z-index     : 2;
+    touch-action: none;
 
-    &:hover {
-      opacity: 1;
+    &.is-n,
+    &.is-s {
+      left  : 16px;
+      right : 16px;
+      height: 8px;
+      cursor: ns-resize;
+    }
+
+    &.is-n {
+      top: 0;
+    }
+
+    &.is-s {
+      bottom: 0;
+    }
+
+    &.is-e,
+    &.is-w {
+      top   : 16px;
+      bottom: 16px;
+      width : 8px;
+      cursor: ew-resize;
+    }
+
+    &.is-e {
+      right: 0;
+    }
+
+    &.is-w {
+      left: 0;
+    }
+
+    &.is-nw,
+    &.is-ne,
+    &.is-sw {
+      width : 16px;
+      height: 16px;
+    }
+
+    &.is-nw {
+      top   : 0;
+      left  : 0;
+      cursor: nwse-resize;
+    }
+
+    &.is-ne {
+      top   : 0;
+      right : 0;
+      cursor: nesw-resize;
+    }
+
+    &.is-sw {
+      bottom: 0;
+      left  : 0;
+      cursor: nesw-resize;
+    }
+
+    // The bottom-right corner keeps the drag mark it has always shown.
+    &.is-se {
+      right                     : 3px;
+      bottom                    : 3px;
+      width                     : 16px;
+      height                    : 16px;
+      border-right              : 2px solid $border-l2;
+      border-bottom             : 2px solid $border-l2;
+      border-bottom-right-radius: 8px;
+      cursor                    : nwse-resize;
+      opacity                   : .55;
+
+      &:hover {
+        opacity: 1;
+      }
     }
   }
 

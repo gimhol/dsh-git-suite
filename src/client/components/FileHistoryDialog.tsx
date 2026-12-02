@@ -11,10 +11,13 @@ import {
 } from '../lib/api.js'
 import { formatDateTime } from '../lib/format.js'
 import { useDiffMode } from '../lib/use-diff-mode.js'
+import { useFullFileDiff } from '../lib/use-full-file-diff.js'
 import type { FileCommitDiffPayload, FileHistoryCommit, Translate } from '../types.js'
 import { Button } from './Button.js'
 import { DialogShell } from './DialogShell.js'
 import { DiffView } from './DiffView.js'
+import { DiffWrapToggle } from './DiffWrapToggle.js'
+import { FullFileDiffToggle } from './FullFileDiffToggle.js'
 import { LfsDiff } from './LfsDiff.js'
 import { LoadingLine } from './States.js'
 import { HistoryListIcon, SplitDiffIcon, UnifiedDiffIcon } from './GitLogIcon.js'
@@ -41,6 +44,22 @@ export function FileHistoryDialog({ repoRoot, file, t, onClose }: FileHistoryDia
   const [diffLoading, setDiffLoading] = useState(false)
   /** Whether the commit list is shown beside the diff. */
   const [listOpen, setListOpen] = useState(true)
+  /** Whole-file version of the selected commit's diff, requested on demand. */
+  const full = useFullFileDiff(
+    diff,
+    diff === null || diff.lfs !== undefined || diff.binary || diff.patch.trim() === ''
+      ? null
+      : async signal => {
+          const payload = await requestFileCommitDiff({
+            path: repoRoot,
+            hash: diff.hash,
+            file,
+            context: 'full',
+          }, signal)
+          return { patch: payload.patch, truncated: payload.truncated }
+        },
+  )
+  const shownPatch = full.active && full.patch !== null ? full.patch : diff?.patch ?? ''
 
   // Load the file's commit list once per repository/path pair.
   useEffect(() => {
@@ -133,15 +152,26 @@ export function FileHistoryDialog({ repoRoot, file, t, onClose }: FileHistoryDia
               />
               <code className={cls('dsh-gitlog-patch-file')}>{file}</code>
             </span>
-            <Button
-              variant="ghost"
-              iconOnly
-              title={diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit')}
-              icon={diffMode.mode === 'split' ? <UnifiedDiffIcon /> : <SplitDiffIcon />}
-              onClick={diffMode.toggle}
-              {...tooltipProps(diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit'))}
-            />
+            <span className={cls('dsh-gitlog-diff-actions')}>
+              {diff === null || diff.lfs !== undefined || diff.binary || diff.patch.trim() === ''
+                ? null
+                : <FullFileDiffToggle full={full} t={t} />}
+              {diff === null || diff.lfs !== undefined || diff.binary || diff.patch.trim() === ''
+                ? null
+                : <DiffWrapToggle wrap={diffMode.wrap} onToggle={diffMode.toggleWrap} t={t} />}
+              <Button
+                variant="ghost"
+                iconOnly
+                title={diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit')}
+                icon={diffMode.mode === 'split' ? <UnifiedDiffIcon /> : <SplitDiffIcon />}
+                onClick={diffMode.toggle}
+                {...tooltipProps(diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit'))}
+              />
+            </span>
           </div>
+          {full.active && full.error !== null
+            ? <p className={cls('dsh-gitlog-note')} role="alert">{full.error}</p>
+            : null}
           {diffLoading
             ? <LoadingLine label={t('loadingCommit')} />
             : diffError !== null
@@ -151,8 +181,11 @@ export function FileHistoryDialog({ repoRoot, file, t, onClose }: FileHistoryDia
                 : diff.lfs !== undefined
                   ? <LfsDiff lfs={diff.lfs} path={file} t={t} />
                   : diff.patch.trim() !== ''
-                    ? <DiffView patch={diff.patch} t={t} path={file} mode={diffMode.mode} />
+                    ? <DiffView patch={shownPatch} t={t} path={file} mode={diffMode.mode} wrap={diffMode.wrap} />
                     : <p className={cls('dsh-gitlog-note')}>{diff.binary ? t('binary') : t('fileNoPatch')}</p>}
+          {full.active && full.patch !== null && full.truncated
+            ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p>
+            : null}
         </div>
       </div>
     </DialogShell>

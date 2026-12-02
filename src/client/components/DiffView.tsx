@@ -34,6 +34,8 @@ export interface DiffViewProps {
   pageSize?: number
   /** Unified rows or a side-by-side split. */
   mode?: DiffMode
+  /** Wrap long lines; when false they stay on one line and the view scrolls sideways. */
+  wrap?: boolean
   /** Optional per-hunk action, e.g. "stage this hunk". */
   hunkAction?: DiffHunkAction
   /** Reports the selected patch line range, if the caller wants to act on it. */
@@ -77,6 +79,7 @@ export function DiffView({
   empty,
   pageSize = DEFAULT_PAGE,
   mode = 'unified',
+  wrap = false,
   hunkAction,
   onSelectLines,
   onLineContextMenu,
@@ -85,6 +88,16 @@ export function DiffView({
 }: DiffViewProps): React.ReactElement {
   const parsed = useMemo(() => parseDiff(patch), [patch])
   const splitRows = useMemo(() => (mode === 'split' ? pairDiffLines(parsed.lines) : null), [mode, parsed.lines])
+  // The line-number columns size to the widest number in this patch: four- and
+  // five-digit numbers stay on one line in both layouts.
+  const numDigits = useMemo(() => {
+    let max = 0
+    for (const line of parsed.lines) {
+      if (line.oldLine !== null && line.oldLine > max) max = line.oldLine
+      if (line.newLine !== null && line.newLine > max) max = line.newLine
+    }
+    return Math.max(3, String(max).length)
+  }, [parsed.lines])
   const language = useMemo(() => languageForPath(path), [path])
   // Tokenize each side once (full text, so multi-line constructs work) and keep
   // a row -> line-index map for rendering.
@@ -264,10 +277,13 @@ export function DiffView({
     </div>
   )
 
+  const numStyle = { '--gitlog-diff-num-digits': String(numDigits) } as React.CSSProperties
+
   return (
     <div
       ref={containerRef}
-      className={cls(`dsh-gitlog-diff${unified ? '' : ' is-split'}${className === undefined ? '' : ` ${className}`}`)}
+      className={cls(`dsh-gitlog-diff${unified ? '' : ' is-split'}${wrap ? ' is-wrap' : ''}${className === undefined ? '' : ` ${className}`}`)}
+      style={numStyle}
       role="region"
       aria-label={t('patch')}
       tabIndex={0}

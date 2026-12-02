@@ -3,13 +3,13 @@
  * one of them. Used by the "change history" window opened from a changed file.
  */
 import { resolve, sep } from 'node:path'
+import { MAX_FULL_PATCH_CHARS, MAX_PATCH_CHARS, truncatePatch, unifiedOption } from '../diff-options.js'
 import { RouteError } from '../errors.js'
 import { gitFailure, runGit } from '../git.js'
 import { lfsChangeInSection, type LfsChange } from '../lfs.js'
 import { resolveRepository } from '../repository.js'
 import type { RouteContext } from '../types.js'
 
-const MAX_PATCH_CHARS = 400_000
 const MAX_COMMITS = 200
 const HASH = /^[0-9a-f]{4,64}$/
 const SEP = '\u001f'
@@ -90,7 +90,9 @@ export interface FileCommitDiffPayload {
 /**
  * The patch one commit made to one path.
  * @param context - route context.
- * @param url - `path`, `hash`, and `file` parameters.
+ * @param url - `path`, `hash`, and `file` parameters; `oldFile` adds the previous
+ *   name of a renamed file (both names are needed for Git to keep the rename),
+ *   and `context=full` prints the whole file instead of three context lines.
  * @param signal - aborts the git calls.
  */
 export async function readFileCommitDiff(
@@ -104,27 +106,32 @@ export async function readFileCommitDiff(
     throw new RouteError(400, 'invalid-commit', 'A commit hash is required.', { path: repo.root })
   }
   const file = relativeFile(repo.root, url.searchParams.get('file') ?? '')
+  const rawOldFile = (url.searchParams.get('oldFile') ?? '').trim()
+  const oldFile = rawOldFile === '' ? '' : relativeFile(repo.root, rawOldFile)
+  const full = url.searchParams.get('context') === 'full'
   try {
-    const patch = await runGit(repo.root, [
+    const raw = await runGit(repo.root, [
       'show',
       '--no-color',
       '--no-ext-diff',
       '--format=',
-      '--unified=3',
+      unifiedOption(full),
       '--first-parent',
       hash,
       '--',
       file,
+      // A rename is only detected when both names are in the pathspec.
+      ...(oldFile === '' || oldFile === file ? [] : [oldFile]),
     ], signal)
-    const lfs = lfsChangeInSection(patch)
-    const truncated = patch.length > MAX_PATCH_CHARS
+    const lfs = lfsChangeInSection(raw)
+    const capped = truncatePatch(raw, full ? MAX_FULL_PATCH_CHARS : MAX_PATCH_CHARS)
     return {
       ok: true,
       file,
       hash,
-      patch: truncated ? patch.slice(0, MAX_PATCH_CHARS) : patch,
-      binary: /^Binary files /m.test(patch),
-      truncated,
+      patch: capped.patch,
+      binary: /^Binary files /m.test(raw),
+      truncated: capped.truncated,
       ...(lfs === null ? {} : { lfs }),
     }
   } catch (error) {

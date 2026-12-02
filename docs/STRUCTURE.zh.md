@@ -176,9 +176,10 @@ LICENSE
 | `host/scan.ts` | 有界扫描工作区中的 Git 项目 |
 | `host/parsers.ts` | 解析 log、commit header、numstat 和 ref |
 | `host/lfs.ts` | Git LFS 指针处理：解析指针文件、逐 hunk 还原变更前后的指针、经 smudge 过滤器（`git cat-file --filters`）读取对象、用 `git check-attr` 判断路径是否由 LFS 存储、用 `cat-file --batch-check` + `--batch` 只为指针大小的 blob 找指针（二进制 LFS 文件也认得出），以及把 prompt 里的指针段换成对象说明（`annotateLfsPatch`） |
+| `host/diff-options.ts` | diff 路由与 hunk/行暂存共用的上下文与大小规则：普通 diff 三行上下文、完整文件视图用 `--unified=1000000`、400k/2M 字符上限，以及不会把一行截断的截断函数 |
 | `host/routes/` | 分支、引用树、日志分页、提交详情、文件状态/diff 读取，以及本地分支切换 |
 | `host/routes/status.ts` | `git status --porcelain=v2` + staged/unstaged numstat：已暂存/未暂存文件、分支/上游/ahead/behind 与作者；LFS 跟踪的路径带 `lfs` 标记（`git check-attr`），列表显示 LFS 而不是指针行数 |
-| `host/routes/workspace-diff.ts` | 单文件 staged/unstaged diff；未跟踪文件合成新增补丁；图片/音频两侧经 smudge 过滤器读取（本地缺少 LFS 对象时给出原因），LFS 文件只上报指针变化（`lfs`），不提供按块/按行暂存 |
+| `host/routes/workspace-diff.ts` | 单文件 staged/unstaged diff；`context=full` 时把全部未修改行也作为上下文输出（上限 2M 字符，普通 diff 为 400k）；未跟踪文件合成新增补丁；图片/音频两侧经 smudge 过滤器读取（本地缺少 LFS 对象时给出原因），LFS 文件只上报指针变化（`lfs`），不提供按块/按行暂存 |
 | `host/routes/switch.ts` | 双击本地分支时执行 `git switch`（POST、仅本地分支、不 force） |
 | `host/routes/tag.ts` | `mode=tag`：单个标签指向的提交、短哈希、标题、附注说明，以及是否为附注标签 |
 | `host/routes/tag-status.ts` | `mode=tag-status`：把本地标签与某个远端比较（`ls-remote --tags`，附注标签解析到提交），给出 相同/不同/仅本地 与仅远端的标签名 |
@@ -211,18 +212,20 @@ LICENSE
 | `client/components/AiReviewDialog.tsx` | AI 审查前询问上下文方式（临时检出/完整文件/仅 Diff） |
 | `client/components/CreatePullDialog.tsx` | 创建 PR 表单：源分支只读、目标分支下拉、标题/描述/草稿，跨仓库时提示 head/base 远端 |
 | `client/components/VirtualList.tsx` | 固定行高的窗口化列表组件：自管滚动容器、`ResizeObserver` 测量、可见切片 + overscan、上下占位高度、`resetKey` 回顶、`onReachEnd`、`onViewportChange`；PR 列表与提交列表都使用它 |
-| `client/components/` | 提交列表、提交行、路线图、提交历史工具栏（分支/远端/排序，右侧另有刷新按钮）、引用树（双击切换分支，分支/远端分组右侧「+」添加分支/远端）、可拖拽分割线、详情、设置弹窗（每页条数、可录制的打开快捷键、版本检查更新）、工作区/提交面板、第二行操作栏（Ant Design 5 风格 text 按钮：默认无边框无背景，悬停出现中性底色，按下时底色更重；「历史/提交」是带边框轨道的 `Switch`，保留文字标签，其余只保留图标 + tooltip：拉取/推送/获取、命令行、按平台命名的文件管理器，以及 `mode=apps` 探测到时的 VS Code）、仓库 + 菜单（克隆/选择）、添加/删除远端弹窗、编辑远端弹窗（名称 + 地址）、新建分支弹窗、`Dropdown`（可选搜索：搜索框在控件上，仓库下拉按名字过滤）、提交右键菜单（标签/分支/检出/拣选/反向提交/重置/最近操作）、标签右键菜单（检出）、贮藏右键菜单（应用/弹出/丢弃）、远端分支右键菜单（检出/合并/变基/拉取/删除）、提交列表的列显隐菜单、文件右键菜单（在文件资源管理器中显示）、`Spinner`（唯一的加载动画组件，配合 `useMinimumSpin` 保证转满三圈才消失，避免闪烁）、toast（`ToastHost` 只挂一次 + 模块级 `toast(text, kind)`，支持 info/error 两种样式）、`DiffView`（统一或左右分栏 diff：粘性新旧行号栏、增删着色、分批「显示更多」、行号拖选、hunk/行级操作；布局用图标按钮切换，偏好持久化为 `diffMode`）、可编辑的提交引用字段（实时解析）、`Button`/`DialogActions` 统一按钮（28px/12px）、错误与状态等展示组件 |
+| `client/components/` | 提交列表、提交行、路线图、提交历史工具栏（分支/远端/排序，右侧另有刷新按钮）、引用树（双击切换分支，分支/远端分组右侧「+」添加分支/远端）、可拖拽分割线、详情、设置弹窗（每页条数、可录制的打开快捷键、版本检查更新）、工作区/提交面板、第二行操作栏（Ant Design 5 风格 text 按钮：默认无边框无背景，悬停出现中性底色，按下时底色更重；「历史/提交」是带边框轨道的 `Switch`，保留文字标签，其余只保留图标 + tooltip：拉取/推送/获取、命令行、按平台命名的文件管理器，以及 `mode=apps` 探测到时的 VS Code）、仓库 + 菜单（克隆/选择）、添加/删除远端弹窗、编辑远端弹窗（名称 + 地址）、新建分支弹窗、`Dropdown`（可选搜索：搜索框在控件上，仓库下拉按名字过滤）、提交右键菜单（标签/分支/检出/拣选/反向提交/重置/最近操作）、标签右键菜单（检出）、贮藏右键菜单（应用/弹出/丢弃）、远端分支右键菜单（检出/合并/变基/拉取/删除）、提交列表的列显隐菜单、文件右键菜单（在文件资源管理器中显示）、`Spinner`（唯一的加载动画组件，配合 `useMinimumSpin` 保证转满三圈才消失，避免闪烁）、toast（`ToastHost` 只挂一次 + 模块级 `toast(text, kind)`，支持 info/error 两种样式）、`DiffView`（统一或左右分栏 diff：粘性新旧行号栏、增删着色、分批「显示更多」、行号拖选、hunk/行级操作；布局用图标按钮切换，偏好持久化为 `diffMode`，换行开关持久化为 `diffWrap`——关闭时长行保持一行、横向滚动，开启时按窗格宽度折行；旁边的完整文件开关会换成全文上下文补丁）、可编辑的提交引用字段（实时解析）、`Button`/`DialogActions` 统一按钮（28px/12px）、错误与状态等展示组件 |
 | `client/lib/api.ts` | 带私有头和 `AbortSignal` 的取数封装 |
 | `client/lib/graph.ts` | 泳道路由图布局与几何计算 |
 | `client/lib/patch.ts` | 把提交的合并补丁拆成每个文件一段，供文件列表切换 |
 | `client/lib/highlight.ts` | diff 与 Markdown 代码块的 Prism 高亮：按文件路径或 fence 语言选语法，覆盖 TS/TSX、JS/JSX、JSON/JSON5、CSS/SCSS/Less、HTML/XML、Markdown、Python、Go、Rust、Java/Kotlin/Scala/Groovy、Swift、C#/F#、C/C++/Objective-C、PHP、Ruby、Perl、Lua、Dart、Elixir、Haskell、Erlang、Clojure、Julia、OCaml、Pascal、Shell/PowerShell/Batch、YAML/TOML/INI/Properties、SQL、Dockerfile、Makefile、CMake、Nix/HCL、GraphQL、Protobuf、Solidity、LaTeX、HTTP、Git 等；对整侧文本一次性分词以正确处理跨行结构，超过 6000 行则跳过高亮，未知语言回退纯文本 |
 | `client/lib/diff.ts` | `parseDiff`：把统一 diff 文本解析为带类型的行（file/hunk/add/del/context/note），并计算新旧行号与增删行数 |
 | `client/lib/use-split-size.ts` | `useSplitSize`：拖动起始值、上下限（数字或延迟测量）、可选的轴/反向/比例换算，以及去抖持久化；面板里所有分割线都基于它 |
+| `client/lib/dialog-resize.ts` | `resizeFrame`：把一次指针位移应用到弹窗方框上——拖动哪条边就移动哪条边、对边保持不动，结果夹到最小尺寸与视口范围；`DialogShell` 的四条边与四个角都走它 |
+| `client/lib/use-full-file-diff.ts` | `useFullFileDiff`：单个 diff 的完整文件状态——切换文件或提交时保留开关、按 diff 缓存全文补丁、变化时重新请求，并上报 loading/错误/截断；工具栏开关（`FullFileDiffToggle`）由它驱动 |
 | `client/lib/refs-tree.ts` | 分支目录折叠、远程/贮藏节点与树搜索过滤 |
 | `client/lib/selection.ts` | 选择模型到请求参数、标签文字的映射 |
 | `client/lib/projects.ts` | 项目分组、标签、分支标签等纯函数 |
 | `client/lib/recent-projects.ts` | 最近项目在 localStorage 与 cookie 间的读写 |
-| `client/lib/ui-state.ts` | 面板状态持久化（localStorage）：按仓库分桶（`repos[normalizeRepoKey(repoRoot)]`，含视图、过滤、分栏尺寸、树展开、草稿）+ 真正全局的偏好（diff 布局、打开快捷键）；旧版扁平字段继续作为每个仓库的回退值 |
+| `client/lib/ui-state.ts` | 面板状态持久化（localStorage）：按仓库分桶（`repos[normalizeRepoKey(repoRoot)]`，含视图、过滤、分栏尺寸、树展开、草稿）+ 真正全局的偏好（diff 布局、长行换行、打开快捷键）；旧版扁平字段继续作为每个仓库的回退值 |
 | `client/lib/format.ts` | 绝对日期时间格式化（中文 `2026-10-25 03:10:45`，英文 `Oct 25, 2026, 03:10:45`） |
 | `client/locales/` | 英文与中文文案，key 集合由英文定义 |
 | `client/styles.module.scss` | CSS Module 样式源文件，类名由 esbuild 哈希 |
@@ -262,7 +265,7 @@ LICENSE
 历史列表把头部（筛选、列标题、列宽拖拽）放在滚动容器之外，滚动条只覆盖提交行。第二行的「历史 / 提交」在同一页内切换提交历史与提交/文件状态（`WorkspacePane` + `useWorkspace`），共用仓库/路径、引用树和分支切换：
 
 - `GET /git-suite?mode=status` 读取 `git status --porcelain=v2 -z --branch -uall`，加上 staged/unstaged numstat 和未跟踪文件行数，返回已暂存/未暂存列表、当前分支、上游、ahead/behind 与 Git 用户。
-- `GET /git-suite?mode=workspace-diff&file=…&scope=staged|unstaged|untracked` 返回单个文件的 diff；未跟踪文件由宿主合成 `/dev/null → file` 补丁，单文件补丁上限 400k 字符。工作区差异与提交差异都通过 `DiffView` 渲染：增删行着色、横向滚动时新旧行号栏保持粘性、每次渲染 800 行并提供「显示剩余 N 行」按钮。diff 头部有图标按钮在统一视图（三条通栏）与分栏视图（左右两列）之间切换（持久化为 `diffMode`）：分栏模式把删除与新增左右配对、长行自动折行。两种布局都能拖选：统一视图拖行号列、分栏视图拖整行；分栏的每一行只对应它配对的新旧两行，因此暂存一对不会带进相邻未配对的行，表头行不可选。按下行号列即可选中该行，拖动可跨行选择（行号列是一条粘性轨道，选中行用强调色标注，靠近上下边缘时自动滚动）；选中后 **Ctrl/Cmd+C** 复制所选行；右键选中行可「暂存选中行 / 取消暂存选中行」（`POST /git-suite/action { action: 'stage-lines' | 'unstage-lines', paths: [file], lines: [diff 行号] }`，会重新计算 hunk 头并生成零上下文补丁）。工作区里每个 hunk 头带「暂存此块 / 取消暂存此块」按钮（`POST /git-suite/action { action: 'stage-hunks' | 'unstage-hunks', paths: [file], hunks: [index] }`）。
+- `GET /git-suite?mode=workspace-diff&file=…&scope=staged|unstaged|untracked` 返回单个文件的 diff；未跟踪文件由宿主合成 `/dev/null → file` 补丁，单文件补丁上限 400k 字符。加 `context=full`（单个提交的文件用 `mode=file-commit-diff&context=full`）会请求把整个文件作为上下文，diff 头部的文档图标即切换到该视图——此时上限提高到 2M 字符并会标注截断；在该视图下暂存行或 hunk 会带上 `context: 'full'`，让重建的补丁使用相同的行号。工作区差异与提交差异都通过 `DiffView` 渲染：增删行着色、横向滚动时新旧行号栏保持粘性、每次渲染 800 行并提供「显示剩余 N 行」按钮。diff 头部有图标按钮在统一视图（三条通栏）与分栏视图（左右两列）之间切换（持久化为 `diffMode`）：分栏模式把删除与新增左右配对。长行默认不折行、由 diff 横向滚动；换行开关（持久化为 `diffWrap`）打开后按窗格宽度折行，分栏模式此时均分宽度而不是撑到最长行。两种布局都能拖选：统一视图拖行号列、分栏视图拖整行；分栏的每一行只对应它配对的新旧两行，因此暂存一对不会带进相邻未配对的行，表头行不可选。按下行号列即可选中该行，拖动可跨行选择（行号列是一条粘性轨道，选中行用强调色标注，靠近上下边缘时自动滚动）；选中后 **Ctrl/Cmd+C** 复制所选行；右键选中行可「暂存选中行 / 取消暂存选中行」（`POST /git-suite/action { action: 'stage-lines' | 'unstage-lines', paths: [file], lines: [diff 行号] }`，会重新计算 hunk 头并生成零上下文补丁）。工作区里每个 hunk 头带「暂存此块 / 取消暂存此块」按钮（`POST /git-suite/action { action: 'stage-hunks' | 'unstage-hunks', paths: [file], hunks: [index] }`）。
 - `POST /git-suite/action`（Node handler，因为 DSH resource 路由只接受 GET/HEAD）接受 JSON：
   - `stage` / `unstage`，带 `paths` 或 `all`，分别执行 `git add -A` / `git reset -q HEAD`。
   - `commit`，带 `message`、`amend`、`push`，执行 `git commit -m`（可选 `--amend`），可选 `git push` 到当前上游。

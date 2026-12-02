@@ -1,5 +1,7 @@
 import type * as React from 'react'
 import { h, useEffect, useRef, useState } from '../runtime.js'
+import type { ResizeDirection } from '../lib/dialog-resize.js'
+import { resizeFrame } from '../lib/dialog-resize.js'
 import type { Translate } from '../types.js'
 import { cls } from '../styles.js'
 
@@ -10,7 +12,7 @@ export interface DialogShellProps {
   wide?: boolean
   /** Extra class on the frame, e.g. a larger diff dialog. */
   frameClassName?: string
-  /** Let the user drag the bottom-right corner to resize the frame. */
+  /** Let the user drag any edge or corner to resize the frame. */
   resizable?: boolean
   /** Let the user move the frame by dragging its header. */
   draggable?: boolean
@@ -23,13 +25,20 @@ export interface DialogShellProps {
   children: React.ReactNode
 }
 
-/** Smallest frame the resize grip allows. */
+/** Smallest frame the resize grips allow. */
 const MIN_WIDTH = 380
 const MIN_HEIGHT = 260
 /** Keeps the frame clear of the viewport edges while resizing or moving. */
 const VIEWPORT_MARGIN = 24
 /** The half margin a dragged frame may approach before it is clamped. */
 const DRAG_EDGE = VIEWPORT_MARGIN / 2
+/** Limits every resize drag shares with the frame mover. */
+const RESIZE_LIMITS = {
+  minWidth: MIN_WIDTH,
+  minHeight: MIN_HEIGHT,
+  margin: VIEWPORT_MARGIN,
+  edge: DRAG_EDGE,
+}
 
 /** A frame the user has moved or resized; sizes stay undefined until resized. */
 interface FrameBox {
@@ -38,6 +47,27 @@ interface FrameBox {
   width?: number
   height?: number
 }
+
+/** One grip: the direction it resizes from, and its accessible name. */
+interface ResizeGrip {
+  dir: ResizeDirection
+  label: Parameters<Translate>[0]
+}
+
+/**
+ * Edges first, then corners, so a corner wins where the two hit areas overlap.
+ * The frame can grow or shrink from every side, not just its bottom-right.
+ */
+const RESIZE_GRIPS: ReadonlyArray<ResizeGrip> = [
+  { dir: 'n', label: 'resizeNorth' },
+  { dir: 's', label: 'resizeSouth' },
+  { dir: 'w', label: 'resizeWest' },
+  { dir: 'e', label: 'resizeEast' },
+  { dir: 'nw', label: 'resizeNorthWest' },
+  { dir: 'ne', label: 'resizeNorthEast' },
+  { dir: 'sw', label: 'resizeSouthWest' },
+  { dir: 'se', label: 'resizeSouthEast' },
+]
 
 /** Shared modal frame used by the repository and commit-action dialogs. */
 export function DialogShell({
@@ -67,32 +97,25 @@ export function DialogShell({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  // Drag the corner grip: the frame grows with the pointer, clamped to the viewport.
-  // The frame is pinned at its current top-left corner for the drag, so the grip
-  // stays under the pointer instead of drifting while a centered dialog grows
-  // from both sides.
-  const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
+  // Drag one edge or corner: the opposite edges stay put while the pointer
+  // moves this one, clamped to the viewport and to the minimum frame. The frame
+  // is pinned to its current box first, so a centered dialog does not drift
+  // sideways while only one edge follows the pointer.
+  const startResize = (event: React.PointerEvent<HTMLDivElement>, dir: ResizeDirection): void => {
+    if (event.button !== 0) return
     const frame = frameRef.current
     if (frame === null) return
     event.preventDefault()
     const rect = frame.getBoundingClientRect()
-    const origin = {
-      x: event.clientX,
-      y: event.clientY,
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-    }
-    setBox({ left: origin.left, top: origin.top, width: origin.width, height: origin.height })
+    const origin = { x: event.clientX, y: event.clientY }
+    const start = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    // Pin the frame to the box it has now, then let the helper move one edge.
+    setBox(start)
     const grip = event.currentTarget
     grip.setPointerCapture(event.pointerId)
     const move = (moveEvent: PointerEvent): void => {
-      const maxWidth = Math.max(MIN_WIDTH, window.innerWidth - origin.left - VIEWPORT_MARGIN)
-      const maxHeight = Math.max(MIN_HEIGHT, window.innerHeight - origin.top - VIEWPORT_MARGIN)
-      const width = Math.max(MIN_WIDTH, Math.min(maxWidth, origin.width + (moveEvent.clientX - origin.x)))
-      const height = Math.max(MIN_HEIGHT, Math.min(maxHeight, origin.height + (moveEvent.clientY - origin.y)))
-      setBox({ left: origin.left, top: origin.top, width, height })
+      const viewport = { width: window.innerWidth, height: window.innerHeight }
+      setBox(resizeFrame(start, dir, moveEvent.clientX - origin.x, moveEvent.clientY - origin.y, viewport, RESIZE_LIMITS))
     }
     const end = (): void => {
       grip.removeEventListener('pointermove', move)
@@ -184,14 +207,15 @@ export function DialogShell({
           {padded ? <div className={cls('dsh-gitlog-modal-content')}>{children}</div> : children}
         </div>
         {resizable
-          ? (
+          ? RESIZE_GRIPS.map(grip => (
               <div
-                className={cls('dsh-gitlog-dialog-resize')}
+                key={grip.dir}
+                className={cls(`dsh-gitlog-dialog-resize is-${grip.dir}`)}
                 role="separator"
-                aria-label={t('dialogResize')}
-                onPointerDown={startResize}
+                aria-label={t(grip.label)}
+                onPointerDown={event => startResize(event, grip.dir)}
               />
-            )
+            ))
           : null}
       </div>
     </div>

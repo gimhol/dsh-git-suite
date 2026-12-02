@@ -2,8 +2,9 @@ import type * as React from 'react'
 import { h, useEffect, useRef, useState } from '../runtime.js'
 import type { GitLogView } from '../hooks/useGitLogView.js'
 import type { WorkspaceView } from '../hooks/useWorkspace.js'
-import { requestAction, requestCommitMessages, requestCommitOp, requestRevealFile, toApiError } from '../lib/api.js'
+import { requestAction, requestCommitMessages, requestCommitOp, requestRevealFile, requestWorkspaceFileDiff, toApiError } from '../lib/api.js'
 import { useDiffMode } from '../lib/use-diff-mode.js'
+import { useFullFileDiff } from '../lib/use-full-file-diff.js'
 import { useSplitSize } from '../lib/use-split-size.js'
 import { fileManagerName } from '../lib/platform.js'
 import { readRepoUiState, writeRepoUiState } from '../lib/ui-state.js'
@@ -14,6 +15,8 @@ import { Spinner, useMinimumSpin } from './States.js'
 import { toast } from './Toast.js'
 import { hideTooltip, showTooltip, tooltipProps } from './Tooltip.js'
 import { DiffView } from './DiffView.js'
+import { DiffWrapToggle } from './DiffWrapToggle.js'
+import { FullFileDiffToggle } from './FullFileDiffToggle.js'
 import { MediaDiff } from './MediaDiff.js'
 import { LfsDiff } from './LfsDiff.js'
 import { Note } from './Note.js'
@@ -171,6 +174,30 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
   const [hunkBusy, setHunkBusy] = useState(false)
   const statusSpinning = useMinimumSpin(ws.statusState === 'loading')
   const diffMode = useDiffMode()
+  /** Whole-file version of the selected diff, requested on demand. */
+  const fullSelection = ws.selected
+  const full = useFullFileDiff(
+    ws.diff,
+    ws.diff === null
+      || fullSelection === null
+      || ws.diff.binary
+      || ws.diff.media !== undefined
+      || ws.diff.lfs !== undefined
+      || ws.diff.patch.trim() === ''
+      ? null
+      : async signal => {
+          const payload = await requestWorkspaceFileDiff({
+            path,
+            file: fullSelection.path,
+            scope: fullSelection.scope,
+            context: 'full',
+          }, signal)
+          return { patch: payload.diff.patch, truncated: payload.diff.truncated }
+        },
+  )
+  /** True while the rendered patch is the whole-file one (its indexes differ from the hunk-only diff). */
+  const fullShown = full.active && full.patch !== null
+  const shownPatch = fullShown ? full.patch ?? '' : ws.diff?.patch ?? ''
 
   useEffect(() => {
     if (lineMenu === null) return undefined
@@ -197,7 +224,13 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
     setLineBusy(true)
     setLineMenu(null)
     try {
-      await requestAction({ action, path, paths: [current.path], lines })
+      await requestAction({
+        action,
+        path,
+        paths: [current.path],
+        lines,
+        ...(fullShown ? { context: 'full' as const } : {}),
+      })
       ws.selectFile(current.path, current.scope)
       ws.refresh()
       toast(action === 'unstage-lines' ? t('linesUnstaged') : t('linesStaged'))
@@ -215,7 +248,13 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
     const action = current.scope === 'staged' ? 'unstage-hunks' : 'stage-hunks'
     setHunkBusy(true)
     try {
-      await requestAction({ action, path, paths: [current.path], hunks: [hunk] })
+      await requestAction({
+        action,
+        path,
+        paths: [current.path],
+        hunks: [hunk],
+        ...(fullShown ? { context: 'full' as const } : {}),
+      })
       ws.selectFile(current.path, current.scope)
       ws.refresh()
       toast(action === 'unstage-hunks' ? t('hunkUnstaged') : t('hunkStaged'))
@@ -693,6 +732,13 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
           ? <code className={cls('dsh-gitlog-patch-file')} {...tooltipProps(ws.selected.path)}>{`${scopeLabel} · ${ws.selected.path}`}</code>
           : null}
         <span className={cls('dsh-gitlog-diff-actions')}>
+          {ws.diff === null
+            || ws.diff.patch === ''
+            || ws.diff.binary
+            || ws.diff.media !== undefined
+            || ws.diff.lfs !== undefined
+            ? null
+            : <FullFileDiffToggle full={full} t={t} />}
           {ws.diff === null || ws.diff.patch === '' || ws.diff.binary
             ? null
             : (
@@ -706,6 +752,9 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
                   <ExpandIcon />
                 </button>
               )}
+          {ws.diff === null || ws.diff.patch === '' || ws.diff.binary || ws.diff.media !== undefined || ws.diff.lfs !== undefined
+            ? null
+            : <DiffWrapToggle wrap={diffMode.wrap} onToggle={diffMode.toggleWrap} t={t} />}
           <button
             type="button"
             className={cls('dsh-gitlog-diff-mode')}
@@ -717,6 +766,9 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
           </button>
         </span>
       </div>
+      {full.active && full.error !== null
+        ? <p className={cls('dsh-gitlog-note')} role="alert">{full.error}</p>
+        : null}
       {ws.selected === null
         ? <p className={cls('dsh-gitlog-workspace-empty')}>{t('selectFileToViewDiff')}</p>
         : ws.diffState === 'loading'
@@ -745,7 +797,7 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
                 : (
                     <div className={cls('dsh-gitlog-workspace-diff-body')}>
                       <DiffView
-                        patch={ws.diff.patch}
+                        patch={shownPatch}
                         t={t}
                         path={ws.selected?.path}
                         empty={t('fileNoPatch')}
@@ -757,13 +809,16 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
                               onAction: hunk => { void stageHunk(hunk) },
                             }}
                         mode={diffMode.mode}
+                        wrap={diffMode.wrap}
                         onLineContextMenu={(selection, event) => setLineMenu({
                           lines: selection.lines,
                           x: event.clientX,
                           y: event.clientY,
                         })}
                       />
-                      {ws.diff.truncated ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p> : null}
+                      {(fullShown ? full.truncated : ws.diff.truncated)
+                        ? <p className={cls('dsh-gitlog-note')}>{t('patchTruncated')}</p>
+                        : null}
                     </div>
                   )
               : null}
@@ -1051,10 +1106,13 @@ export function WorkspacePane({ view, ws, t, narrow = false, operation, onOperat
         ? (
             <DiffDialog
               path={ws.selected?.path ?? ''}
-              patch={ws.diff.patch}
+              patch={shownPatch}
               t={t}
               mode={diffMode.mode}
+              full={full}
+              wrap={diffMode.wrap}
               onToggleMode={diffMode.toggle}
+              onToggleWrap={diffMode.toggleWrap}
               onClose={() => setDiffDialogOpen(false)}
             />
           )

@@ -50,6 +50,8 @@ export interface RepoUiState {
 export interface UiState {
   /** Diff layout: unified rows or a side-by-side split. */
   diffMode?: 'unified' | 'split'
+  /** Long diff lines wrap; when off they stay on one line and scroll sideways. */
+  diffWrap?: boolean
   /** Prompt template overrides shared by every repository. */
   aiPrompts?: Partial<Record<PromptKind, string>>
   /** Per-repository buckets keyed by `normalizeRepoKey(repoRoot)`. */
@@ -156,6 +158,7 @@ function readRaw(): RawState {
     const legacy: RepoUiState = {}
 
     if (source.diffMode === 'unified' || source.diffMode === 'split') global.diffMode = source.diffMode
+    if (typeof source.diffWrap === 'boolean') global.diffWrap = source.diffWrap
     const aiPrompts = promptRecord(source.aiPrompts)
     if (aiPrompts !== undefined) global.aiPrompts = aiPrompts
 

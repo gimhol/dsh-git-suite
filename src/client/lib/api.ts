@@ -43,6 +43,8 @@ import type {
   PullDraftPayload,
   PullDraftRequest,
   WorkspaceDiffMedia,
+  WorkspaceDiffPayload,
+  WorkspaceScope,
   FileHistoryCommit,
   FileCommitDiffPayload,
 } from '../types.js'
@@ -93,6 +95,10 @@ export interface RequestParams {
   page?: string
   /** pulls/pull: skip the host's 60-second response cache for a manual refresh. */
   fresh?: '1'
+  /** workspace-diff/file-commit-diff: `full` prints unchanged lines as context too. */
+  context?: 'full'
+  /** file-commit-diff: the previous name of a renamed file. */
+  oldFile?: string
 }
 
 interface ErrorPayload {
@@ -151,6 +157,8 @@ export interface WorkspaceActionRequest {
   hunks?: number[]
   /** `stage-lines` / `unstage-lines`: patch line indexes of the selection. */
   lines?: number[]
+  /** The client rendered a whole-file diff, so indexes refer to that patch. */
+  context?: 'full'
   all?: boolean
   message?: string
   amend?: boolean
@@ -637,13 +645,34 @@ export async function requestFileLog(
 
 /** One commit's patch for one file. */
 export async function requestFileCommitDiff(
-  body: { path: string; hash: string; file: string },
+  body: { path: string; hash: string; file: string; oldFile?: string; context?: 'full' },
   signal?: AbortSignal,
 ): Promise<FileCommitDiffPayload> {
   return requestJson<FileCommitDiffPayload>(
-    { mode: 'file-commit-diff', path: body.path, hash: body.hash, file: body.file },
+    {
+      mode: 'file-commit-diff',
+      path: body.path,
+      hash: body.hash,
+      file: body.file,
+      oldFile: body.oldFile,
+      context: body.context,
+    },
     signal,
   )
+}
+
+/** One working-tree file's diff; `context: 'full'` keeps every unchanged line. */
+export async function requestWorkspaceFileDiff(
+  body: { path: string; file: string; scope: WorkspaceScope; context?: 'full' },
+  signal?: AbortSignal,
+): Promise<WorkspaceDiffPayload> {
+  return requestJson<WorkspaceDiffPayload>({
+    mode: 'workspace-diff',
+    path: body.path,
+    file: body.file,
+    scope: body.scope,
+    context: body.context,
+  }, signal)
 }
 
 export interface CommitMediaPayload {

@@ -12,6 +12,7 @@ import { AiReviewDialog } from './AiReviewDialog.js'
 import { CreatePullDialog } from './CreatePullDialog.js'
 import { DeletePullDialog } from './DeletePullDialog.js'
 import { DiffView } from './DiffView.js'
+import { DiffWrapToggle } from './DiffWrapToggle.js'
 import { Dropdown } from './Dropdown.js'
 import { ForgeAuthDialog } from './ForgeAuthDialog.js'
 import { MergePullDialog } from './MergePullDialog.js'
@@ -433,15 +434,18 @@ function PullDetail({ view, t, sessionId }: { view: PullsView; t: Translate; ses
                         <div className={cls('dsh-gitlog-pulls-patch')}>
                           <div className={cls('dsh-gitlog-pull-patch-head')}>
                             <code className={cls('dsh-gitlog-patch-file')} {...tooltipProps(file.path)}>{file.path}</code>
-                            <button
-                              type="button"
-                              className={cls('dsh-gitlog-diff-mode')}
-                              aria-label={diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit')}
-                              {...tooltipProps(diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit'))}
-                              onClick={diffMode.toggle}
-                            >
-                              {diffMode.mode === 'split' ? <UnifiedDiffIcon /> : <SplitDiffIcon />}
-                            </button>
+                            <span className={cls('dsh-gitlog-diff-actions')}>
+                              <DiffWrapToggle wrap={diffMode.wrap} onToggle={diffMode.toggleWrap} t={t} />
+                              <button
+                                type="button"
+                                className={cls('dsh-gitlog-diff-mode')}
+                                aria-label={diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit')}
+                                {...tooltipProps(diffMode.mode === 'split' ? t('diffUnified') : t('diffSplit'))}
+                                onClick={diffMode.toggle}
+                              >
+                                {diffMode.mode === 'split' ? <UnifiedDiffIcon /> : <SplitDiffIcon />}
+                              </button>
+                            </span>
                           </div>
                           <DiffView
                             key={`${pull.number}:${file.path}`}
@@ -450,6 +454,7 @@ function PullDetail({ view, t, sessionId }: { view: PullsView; t: Translate; ses
                             t={t}
                             empty={t('pullBinary')}
                             mode={diffMode.mode}
+                            wrap={diffMode.wrap}
                           />
                         </div>
                       )}

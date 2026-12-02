@@ -191,6 +191,51 @@ export function SplitDiffIcon({ size = 16 }: { size?: number }): React.ReactElem
   )
 }
 
+/** A page with all of its lines, for the whole-file diff toggle. */
+export function WholeFileIcon({ size = 16 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={true}
+      focusable={false}
+    >
+      <path d="M9.1 1.9H4.4a1.3 1.3 0 0 0-1.3 1.3v9.6a1.3 1.3 0 0 0 1.3 1.3h6.2a1.3 1.3 0 0 0 1.3-1.3V4.6L9.1 1.9Z" />
+      <path d="M8.9 2v2.9h2.9" />
+      <path d="M5.2 7.5h5M5.2 9.9h5M5.2 12.3h3.2" />
+    </svg>
+  )
+}
+
+/** Three lines with the middle one turning back: wrap long lines. */
+export function WrapIcon({ size = 16 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={true}
+      focusable={false}
+    >
+      <path d="M2.5 3.2h11" />
+      <path d="M2.5 7.4h8.6a2.7 2.7 0 0 1 0 5.4H7.3" />
+      <path d="M9.3 10.5 7.1 12.8l2.2 2.3" />
+      <path d="M2.5 12.8h2.6" />
+    </svg>
+  )
+}
+
 /** Minus glyph for removing a file from the staged set. */
 export function MinusIcon({ size = 16 }: { size?: number }): React.ReactElement {
   return (

@@ -1,13 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
+import { MAX_FULL_PATCH_CHARS, MAX_PATCH_CHARS, truncatePatch, unifiedOption } from '../diff-options.js'
 import { RouteError } from '../errors.js'
 import { gitFailure, runGit } from '../git.js'
 import { lfsChangeInSection, pointerFromBytes, readBlobExpanded } from '../lfs.js'
 import { mediaSide, mediaType } from '../media.js'
 import { resolveRepository } from '../repository.js'
 import type { RouteContext, WorkspaceDiff, WorkspaceDiffMedia, WorkspaceDiffMediaSide } from '../types.js'
-
-const MAX_PATCH_CHARS = 400_000
 
 /**
  * Describe both sides of an image or audio change: unstaged compares the index
@@ -64,6 +63,9 @@ export async function readWorkspaceDiff(
   const repo = await resolveRepository(context, url.searchParams.get('path'), signal)
   const file = (url.searchParams.get('file') ?? '').trim()
   const scope = url.searchParams.get('scope')
+  /** Whole-file view: every unchanged line is context instead of only three. */
+  const full = url.searchParams.get('context') === 'full'
+  const limit = full ? MAX_FULL_PATCH_CHARS : MAX_PATCH_CHARS
   if (file === '' || file.includes('\0')) {
     throw new RouteError(400, 'invalid-path', 'A file path is required.', { path: repo.root })
   }
@@ -101,22 +103,22 @@ export async function readWorkspaceDiff(
         }
       }
       const patch = untrackedPatch(file, content.toString('utf8'))
-      const truncated = patch.length > MAX_PATCH_CHARS
+      const capped = truncatePatch(patch, limit)
       return {
         ok: true,
         diff: {
           path: file,
           scope,
-          patch: truncated ? patch.slice(0, MAX_PATCH_CHARS) : patch,
+          patch: capped.patch,
           binary: false,
-          truncated,
+          truncated: capped.truncated,
         },
       }
     }
 
     const args = scope === 'staged'
-      ? ['diff', '--cached', '--no-color', '--no-ext-diff', '--find-renames', '--unified=3', '--', file]
-      : ['diff', '--no-color', '--no-ext-diff', '--find-renames', '--unified=3', '--', file]
+      ? ['diff', '--cached', '--no-color', '--no-ext-diff', '--find-renames', unifiedOption(full), '--', file]
+      : ['diff', '--no-color', '--no-ext-diff', '--find-renames', unifiedOption(full), '--', file]
     const patch = await runGit(repo.root, args, signal)
     // An LFS file diffs as its pointer; the pointer lines are not content and
     // would offer partial staging that corrupts the pointer, so report the
@@ -125,15 +127,15 @@ export async function readWorkspaceDiff(
     if (lfs !== null) {
       return { ok: true, diff: { path: file, scope, patch: '', binary: false, truncated: false, lfs } }
     }
-    const truncated = patch.length > MAX_PATCH_CHARS
+    const capped = truncatePatch(patch, limit)
     return {
       ok: true,
       diff: {
         path: file,
         scope,
-        patch: truncated ? patch.slice(0, MAX_PATCH_CHARS) : patch,
+        patch: capped.patch,
         binary: /^Binary files /m.test(patch),
-        truncated,
+        truncated: capped.truncated,
       },
     }
   } catch (error) {

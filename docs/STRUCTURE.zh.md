@@ -196,7 +196,7 @@ LICENSE
 | `client/runtime.ts` | 绑定 DSH 提供的 React，提供 `h` 与 hooks 包装 |
 | `client/dsh.ts` | 本插件使用的 DSH client API 声明 |
 | `client/GitLogPanel.tsx` | 面板骨架：头部、控件、提示、历史/提交视图切换与主体 |
-| `client/SidebarPanel.tsx` | 右侧栏标签页外壳，使用窄栏单列样式 |
+| `client/SidebarPanel.tsx` | 右侧栏标签页外壳：测量标签页宽度，在窄栏单列与独立页面两种布局间切换 |
 | `client/hooks/useGitLogView.ts` | 项目扫描、引用树、分页日志、详情选择与分页动作 |
 | `client/hooks/useWorkspace.ts` | 工作区状态、单文件 diff、暂存/取消暂存、提交动作与 AI 生成提交信息 |
 | `client/hooks/usePulls.ts` | PR 视图状态：受支持的远端与默认远端、开放中/已关闭/全部筛选、列表与详情请求、401 时的令牌对话框、检出后的刷新；只有 PR 视图可见时才请求 |
@@ -276,7 +276,7 @@ LICENSE
 - 改动文件右键菜单在「在文件资源管理器中显示」之外多一项危险操作：未暂存的已修改文件是「重置更改」（`git checkout --`，带警告确认），未跟踪文件是「删除文件」（带警告确认；宿主对已跟踪路径返回 `409 tracked-file`）。未跟踪文件还提供「忽略」：向 `.gitignore` 追加一条规则，可选仅该路径、仅同名文件（任意目录）、或 `*.后缀`；已暂存文件只提供定位。
 - 改动文件右键打开菜单，提供「在文件资源管理器中显示」（`POST /git-suite/reveal`）：宿主拒绝仓库外路径，文件不存在时返回 `404 file-missing`，否则用系统文件浏览器选中该文件（`explorer /select,`、`open -R`、`xdg-open`）。文件缺失时以 toast 提示，不占用行内错误区。
 - 所有写入仍是 POST + 同源 + 私有请求头；错误以 JSON 返回并在工作区显示。
-- 提交页可调整尺寸：文件列与差异区之间是竖向分割线；文件列内部又是三个可调区域——已暂存列表、未暂存列表、提交信息表单——由两条横向分割线分开。尺寸由 `useSplitSize` 管理，并持久化为 `commitFilesWidth` / `commitStagedHeight` / `commitFormHeight`；提交信息输入框本身不再可拖拽，而是填满表单（表单高度不足时内部滚动）。在窄屏/侧栏堆叠布局下，文件列与差异区之间是可拖拽分割线（持久化为 `commitFilesHeight`），提交信息表单是 body 的最后一行（在列表与差异区之下），上方也是可拖拽分割线（向上拖增大表单，双击复位，持久化为 `commitNarrowHeight`）；未拖动前表单保持内容高度。
+- 提交页可调整尺寸：文件列与差异区之间是竖向分割线；文件列内部又是三个可调区域——已暂存列表、未暂存列表、提交信息表单——由两条横向分割线分开。尺寸由 `useSplitSize` 管理，并持久化为 `commitFilesWidth` / `commitStagedHeight` / `commitFormHeight`；提交信息输入框本身不再可拖拽，而是填满表单（表单高度不足时内部滚动）。在窄屏或窄右侧栏的堆叠布局下，文件列与差异区之间是可拖拽分割线（持久化为 `commitFilesHeight`），提交信息表单是 body 的最后一行（在列表与差异区之下），上方也是可拖拽分割线（向上拖增大表单，双击复位，持久化为 `commitNarrowHeight`）；未拖动前表单保持内容高度。
 
 ## 提交右键操作
 
@@ -324,7 +324,7 @@ LICENSE
 1. `ctx.sidebarRightTabs.register(...)` 注册页类型（`id` 为包名、`kind: 'git'`）和「开始」页入口；`guide` 的 `order: 40` 排在 files（10）、terminal（20）、browser（30）之后。
 2. `ctx.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: 'gitSuite' }, SidebarGitLogPanel)` 注册标签页内容；`key` 必须等于页类型的 `id`。
 
-注册包在 `ctx.inject(['sidebarRightTabs'], …)` 里，右侧栏因此是**可选依赖**：未启用右侧栏时，主面板和左侧栏入口仍然工作。`SidebarGitLogPanel` 的外层 `.dsh-gitlog-sidebar` 把面板切换为窄栏布局（更小的内边距、单列列表/详情）；仓库/路径控件仅在当前行确实放不下时才换行。右侧面板的提交页默认不显示分支树（标题栏的分支树按钮可随时打开），历史页与主面板保持显示。任意位置可通过 DSH 快捷键目录打开（或聚焦）该 tab：客户端注册命令 `gitSuite.open`（默认 **Ctrl/Cmd+Shift+G**，可在 DSH 自己的键盘快捷键设置里重新绑定），开始页条目用 `commandId` 指向它，因此卡片会在标题右侧显示当前键帽；命令内部调用 `sidebarRight.openTab('git')`。右侧栏 tab 是 Session 作用域，DSH 会把 `sessionId` 作为属性传入，面板据此请求 `mode=session-repo` 并**默认打开当前 Session 工作目录所在的仓库**（查询失败或该目录不在仓库内时，回退到最近使用/扫描到的仓库）。
+注册包在 `ctx.inject(['sidebarRightTabs'], …)` 里，右侧栏因此是**可选依赖**：未启用右侧栏时，主面板和左侧栏入口仍然工作。`SidebarGitLogPanel` 用 `ResizeObserver` 测量自身宽度：标签页宽度不超过 900px 时使用窄栏布局（更小的内边距、单列列表/详情）；拖宽或全屏后改用独立页面布局，分支树与左右分栏的提交页都会恢复。仓库/路径控件仅在当前行确实放不下时才换行。窄栏提交页默认不显示分支树（标题栏的分支树按钮可随时打开），宽布局与主面板一致。任意位置可通过 DSH 快捷键目录打开（或聚焦）该 tab：客户端注册命令 `gitSuite.open`（默认 **Ctrl/Cmd+Shift+G**，可在 DSH 自己的键盘快捷键设置里重新绑定），开始页条目用 `commandId` 指向它，因此卡片会在标题右侧显示当前键帽；命令内部调用 `sidebarRight.openTab('git')`。右侧栏 tab 是 Session 作用域，DSH 会把 `sessionId` 作为属性传入，面板据此请求 `mode=session-repo` 并**默认打开当前 Session 工作目录所在的仓库**（查询失败或该目录不在仓库内时，回退到最近使用/扫描到的仓库）。
 
 ## 构建管线
 
